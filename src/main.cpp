@@ -65,13 +65,16 @@ static std::string exe_dir() {
   return std::filesystem::path(std::string(buf, n)).parent_path().string();
 }
 
-// box-filtered crop + downscale (Fl_Image::draw can crop or scale, not both)
+// box-filtered crop + downscale (Fl_Image::draw can crop or scale, not both).
+// RGBA sources stay RGBA so the rounded corners blend with whatever is behind
+// them (header bar, taskbar) instead of showing a black frame.
 static Fl_RGB_Image *crop_scale(Fl_RGB_Image *src, int cx, int cy, int cw, int ch, int dw,
                                 int dh) {
   const int sd = src->d();
   const unsigned char *data = src->array;
   const int ld = src->ld() ? src->ld() : src->w() * sd;
-  unsigned char *out = new unsigned char[(size_t)dw * dh * 3];
+  const bool alpha = (sd == 4);  // FLTK: an even channel count carries alpha
+  unsigned char *out = new unsigned char[(size_t)dw * dh * 4];
   for (int y = 0; y < dh; ++y) {
     int sy0 = cy + (int)((double)y * ch / dh);
     int sy1 = cy + (int)((double)(y + 1) * ch / dh);
@@ -82,25 +85,29 @@ static Fl_RGB_Image *crop_scale(Fl_RGB_Image *src, int cx, int cy, int cw, int c
       int sx1 = cx + (int)((double)(x + 1) * cw / dw);
       if (sx1 <= sx0) sx1 = sx0 + 1;
       if (sx1 > src->w()) sx1 = src->w();
-      unsigned long r = 0, g = 0, b = 0;
+      unsigned long r = 0, g = 0, b = 0, asum = 0;
       int n = 0;
       for (int sy = sy0; sy < sy1; ++sy) {
         const unsigned char *row = (const unsigned char *)data + (size_t)sy * ld;
         for (int sx = sx0; sx < sx1; ++sx) {
           const unsigned char *p = row + (size_t)sx * sd;
-          r += p[0];
-          g += p[1];
-          b += p[2];
+          unsigned a = alpha ? p[3] : 255;
+          // weight colour by alpha so transparent pixels can't darken the edge
+          r += (unsigned long)p[0] * a;
+          g += (unsigned long)p[1] * a;
+          b += (unsigned long)p[2] * a;
+          asum += a;
           ++n;
         }
       }
-      unsigned char *o = out + ((size_t)y * dw + x) * 3;
-      o[0] = (unsigned char)(r / n);
-      o[1] = (unsigned char)(g / n);
-      o[2] = (unsigned char)(b / n);
+      unsigned char *o = out + ((size_t)y * dw + x) * 4;
+      o[0] = asum ? (unsigned char)(r / asum) : 0;
+      o[1] = asum ? (unsigned char)(g / asum) : 0;
+      o[2] = asum ? (unsigned char)(b / asum) : 0;
+      o[3] = (unsigned char)(asum / n);
     }
   }
-  return new Fl_RGB_Image(out, dw, dh, 3);  // buffer intentionally kept for app lifetime
+  return new Fl_RGB_Image(out, dw, dh, 4);  // buffer intentionally kept for app lifetime
 }
 
 static void load_logo() {
@@ -109,12 +116,41 @@ static void load_logo() {
   if (!std::filesystem::exists(path, ec)) return;
   Fl_PNG_Image png(path.c_str());
   if (png.w() <= 0 || png.h() <= 0) return;
-  // artwork is 1536x1024 with the square icon tile centred horizontally.
+
   // FLTK's Fl_Image::draw(x,y,w,h) crops instead of scaling, so bake the sizes.
-  int side = std::min(png.w(), png.h());
-  int cx = (png.w() - side) / 2;
-  g_logo32 = crop_scale(&png, cx, 0, side, side, 32, 32);
-  g_logo64 = crop_scale(&png, cx, 0, side, side, 64, 64);
+  // Artwork is a square icon tile floating on a transparent canvas; trim that
+  // margin first so the tile fills the 32/64 px slots whatever padding the
+  // source PNG carries.
+  int x0 = 0, y0 = 0, x1 = png.w() - 1, y1 = png.h() - 1;
+  if (png.d() == 4) {
+    const int ld = png.ld() ? png.ld() : png.w() * png.d();
+    const unsigned char *px = (const unsigned char *)png.array;
+    int minx = png.w(), miny = png.h(), maxx = -1, maxy = -1;
+    for (int y = 0; y < png.h(); ++y) {
+      const unsigned char *row = px + (size_t)y * ld;
+      for (int x = 0; x < png.w(); ++x) {
+        if (row[(size_t)x * 4 + 3] > 8) {  // ignore the faint outer glow
+          if (x < minx) minx = x;
+          if (x > maxx) maxx = x;
+          if (y < miny) miny = y;
+          if (y > maxy) maxy = y;
+        }
+      }
+    }
+    if (maxx > minx && maxy > miny) {
+      x0 = minx;
+      y0 = miny;
+      x1 = maxx;
+      y1 = maxy;
+    }
+  }
+
+  // centre a square on the trimmed bounds (the tile is slightly wider than tall)
+  int side = std::min(x1 - x0 + 1, y1 - y0 + 1);
+  int cx = x0 + (x1 - x0 + 1 - side) / 2;
+  int cy = y0 + (y1 - y0 + 1 - side) / 2;
+  g_logo32 = crop_scale(&png, cx, cy, side, side, 32, 32);
+  g_logo64 = crop_scale(&png, cx, cy, side, side, 64, 64);
 }
 
 // Background painter. It is the first child of the window, so FLTK's normal

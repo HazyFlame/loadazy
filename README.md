@@ -72,6 +72,10 @@ lại — chỉ cần copy file mới cạnh `loadazy.exe`. App tự cắt phầ
 2 kích thước (32px cho header, 64px cho icon taskbar/title bar). Nếu thiếu `logo.png`, app vẫn
 chạy với badge mặc định.
 
+Logo khuyến nghị: PNG nền trong suốt, icon vuông đặt giữa khung. App tự **trim viền trong suốt**
+(alpha ≤ 8) để icon lấp đầy ô 32/64px, và giữ nguyên kênh alpha khi downscale nên 4 góc bo tròn
+hòa vào nền header/taskbar thay vì hiện khung đen.
+
 ## Cấu trúc source
 
 | File | Nội dung |
