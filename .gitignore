@@ -1,0 +1,25 @@
+# ---- build output ----------------------------------------------------------
+build/
+dist/
+out/
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.exp
+CMakeCache.txt
+CMakeFiles/
+.ninja_deps
+.ninja_log
+build.ninja
+
+# ---- vendored dependency (downloaded + compiled by scripts/build_fltk.bat) --
+third_party/
+
+# ---- local artifacts -------------------------------------------------------
+*.bmp
+*.raw
+*.csv
+*.log
